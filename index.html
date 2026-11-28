@@ -174,6 +174,15 @@ nav.tabbar .ic svg{width:24px;height:24px;stroke-width:1.7}
 header.top .hin img{height:64px;padding:10px 11px;background:linear-gradient(160deg,#1E3560,#14223B);filter:brightness(1.12)}
 .tot-card.margin{order:-1;grid-column:1/-1;padding:18px 18px 17px}
 .tot-card.margin .val{font-size:32px;letter-spacing:-.04em}
+.sheet-ov{position:fixed;inset:0;z-index:80;display:flex;align-items:flex-end;justify-content:center;background:rgba(5,10,20,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;transition:opacity .25s}
+.sheet-ov.show{opacity:1}
+.sheet{width:100%;max-width:520px;max-height:92vh;overflow:auto;padding:10px 20px calc(24px + env(safe-area-inset-bottom,0px));background:var(--card);border-radius:28px 28px 0 0;box-shadow:0 -20px 50px rgba(0,0,0,.35);transform:translateY(100%);transition:transform .38s cubic-bezier(.2,.9,.25,1)}
+.sheet-ov.show .sheet{transform:none}
+.sheet-grip{width:40px;height:5px;margin:4px auto 14px;border-radius:3px;background:var(--fill)}
+.sheet h3{margin:0;font-size:22px;font-weight:780;letter-spacing:-.03em}
+.sheet-sub{margin-top:3px;font-size:14px;color:var(--ink-soft)}
+.mov-vuoto{padding:8px 0;font-size:14px;color:var(--ink-faint)}
+.eamt .pay-rm{margin-left:10px;vertical-align:middle}
 </style>
 </head>
 <body>
@@ -407,6 +416,7 @@ function totaliComplessiviHtml(){
     totPasti += (g.pasti||0);
     totFurg += (g.furgone||0);
   });
+  var sg = saldiScope("tutti"); totNonPagato = sg.daPagare; totInc = sg.daIncassare;
   var margine = totCredit - totDebit;
   return '<div class="totals-strip">' +
       '<div class="tot-card credit"><div class="lbl">Da clienti</div><div class="val">&euro; ' + eur(totCredit) + '</div></div>' +
@@ -797,7 +807,7 @@ function renderRiepilogo(){
 
   function wireBackupButtons(){
     on(document.getElementById("btn-export"), "click", function(){
-      var payload = JSON.stringify({ giornate: giornate, programma: programma, azienda: azienda, squadra: squadra, esportato: new Date().toISOString() }, null, 2);
+      var payload = JSON.stringify({ giornate: giornate, programma: programma, azienda: azienda, squadra: squadra, movimenti: movimenti, esportato: new Date().toISOString() }, null, 2);
       var fname = "registro-giornate-backup-" + todayISO() + ".json";
       var ok = function(){
         try{ window.localStorage.setItem(BACKUP_KEY, todayISO()); }catch(e){}
@@ -857,6 +867,14 @@ function renderRiepilogo(){
             saveProg();
           }
           if(!Array.isArray(parsed) && Array.isArray(parsed.squadra)){ parsed.squadra.forEach(function(n){ sqAggiungi(n); }); }
+          if(!Array.isArray(parsed) && Array.isArray(parsed.movimenti)){
+            if(sostituisci){ movimenti = parsed.movimenti; }
+            else {
+              var mid = {}; movimenti.forEach(function(x){ mid[x.id] = true; });
+              parsed.movimenti.forEach(function(x){ if(!x.id || mid[x.id]){ x.id = uid(); } movimenti.push(x); });
+            }
+            saveMov();
+          }
           if(!Array.isArray(parsed) && Array.isArray(parsed.azienda) && parsed.azienda.length){ azienda = parsed.azienda; saveAz(); }
           saveData();
           showToast("Backup importato \u2713");
@@ -895,6 +913,7 @@ function renderRiepilogo(){
   var periodoCredit = 0, periodoDebit = 0, periodoNonPagato = 0, periodoSpese = 0, periodoCarb = 0, periodoPasti = 0, periodoFurg = 0, periodoInc = 0;
   filtered.forEach(function(g){ periodoCredit += (g.importoCliente||0); periodoDebit += giornoCosti(g); periodoNonPagato += giornoNonPagato(g); periodoSpese += giornoSpese(g); periodoInc += giornoDaIncassare(g); periodoCarb += (g.carburante||0); periodoPasti += (g.pasti||0); periodoFurg += (g.furgone||0); });
   var periodoMargine = periodoCredit - periodoDebit;
+  var sp = saldiScope(RIEPILOGO_MESE); periodoNonPagato = sp.daPagare; periodoInc = sp.daIncassare;
 
   var periodoStrip =
     '<div class="totals-strip" style="margin:0 0 20px;">' +
@@ -921,6 +940,7 @@ function renderRiepilogo(){
   } else {
     nomiClienti.forEach(function(nome){
       var info = perCliente[nome];
+      info.daInc = Math.max(0, info.daInc - movSomma("incasso", nome, RIEPILOGO_MESE));
       var nPersoneGiorno = 0;
       info.giornate.forEach(function(g){ nPersoneGiorno += (g.persone||[]).length; });
       var righeGiorni = info.giornate.slice().sort(function(a,b){ return a.data.localeCompare(b.data); }).map(function(g){
@@ -940,12 +960,12 @@ function renderRiepilogo(){
         : '';
       clientiHtml +=
         '<div class="ledger-entity">' +
-          '<div class="ledger-entity-head">' +
+          '<div class="ledger-entity-head" data-key="c:' + escapeHtml(nome) + '">' +
             '<div><div class="en-name">' + escapeHtml(nome) + '</div>' +
             '<div class="en-sub">' + info.giornate.length + (info.giornate.length===1?' giornata':' giornate') + ' &middot; ' + nPersoneGiorno + ' persone-giorno' + subInc + '</div><div class="bar"><i style="width:' + (info.tot>0 ? Math.round((info.tot-info.daInc)/info.tot*100) : 0) + '%"></i></div></div>' +
             '<div class="en-amt c">&euro; ' + eur(info.tot) + '</div>' +
           '</div>' +
-          '<div class="ledger-entity-body">' + saldoRowCli + righeGiorni + btnInc +
+          '<div class="ledger-entity-body">' + saldoRowCli + righeGiorni + movHtml("incasso", nome) + btnInc +
             '<div class="pdf-row"><button class="btn-pdf light" data-pdf="' + escapeHtml(nome) + '" data-det="0">PDF riepilogo</button><button class="btn-pdf" data-pdf="' + escapeHtml(nome) + '" data-det="1">PDF con dettaglio</button></div></div>' +
         '</div>';
     });
@@ -968,6 +988,7 @@ function renderRiepilogo(){
   } else {
     nomiPersone.forEach(function(nome){
       var info = perPersona[nome];
+      info.nonPagato = Math.max(0, info.nonPagato - movSomma("pagamento", nome, RIEPILOGO_MESE));
       var perClientePersona = {};
       info.giornate.forEach(function(x){
         if(!perClientePersona[x.cliente]) perClientePersona[x.cliente] = {giorni:0, tot:0, date:[]};
@@ -991,12 +1012,12 @@ function renderRiepilogo(){
         : '';
       personeHtml +=
         '<div class="ledger-entity">' +
-          '<div class="ledger-entity-head">' +
+          '<div class="ledger-entity-head" data-key="p:' + escapeHtml(nome) + '">' +
             '<div><div class="en-name">' + escapeHtml(nome) + '</div>' +
             '<div class="en-sub">' + info.giornate.length + (info.giornate.length===1?' giornata lavorata':' giornate lavorate') + ' &middot; ' + nomiClientiPersona.length + (nomiClientiPersona.length===1?' cliente':' clienti') + subPagato + '</div><div class="bar"><i style="width:' + (info.tot>0 ? Math.round((info.tot-info.nonPagato)/info.tot*100) : 0) + '%"></i></div></div>' +
             '<div class="en-amt d">&euro; ' + eur(info.tot) + '</div>' +
           '</div>' +
-          '<div class="ledger-entity-body">' + saldoRowPers + righeClienti + btnSaldo + '<button class="btn-costo" data-costo="' + escapeHtml(nome) + '">Cambia importo per tutte le giornate</button></div>' +
+          '<div class="ledger-entity-body">' + saldoRowPers + righeClienti + movHtml("pagamento", nome) + btnSaldo + '<button class="btn-costo" data-costo="' + escapeHtml(nome) + '">Cambia importo per tutte le giornate</button></div>' +
         '</div>';
     });
   }
@@ -1037,10 +1058,24 @@ function renderRiepilogo(){
 
   on(document.getElementById("f-mese"), "change", function(e){ RIEPILOGO_MESE = e.target.value; renderRiepilogo(); });
   document.querySelectorAll(".ledger-entity-head").forEach(function(h){
+    var key = h.dataset.key;
+    if(key && APERTI[key]){ if(h.nextElementSibling){ h.nextElementSibling.classList.add("open"); } h.parentNode.classList.add("aperto"); }
     on(h, "click", function(){
       var bd = h.nextElementSibling;
       if(bd){ bd.classList.toggle("open"); }
       h.parentNode.classList.toggle("aperto");
+      if(key){ APERTI[key] = h.parentNode.classList.contains("aperto"); }
+    });
+  });
+  document.querySelectorAll("[data-addmov]").forEach(function(b){
+    on(b, "click", function(){ foglioMovimento(b.dataset.addmov, b.dataset.nome); });
+  });
+  document.querySelectorAll("[data-delmov]").forEach(function(b){
+    on(b, "click", function(){
+      if(!confirm("Eliminare questo importo registrato?")) return;
+      movimenti = movimenti.filter(function(m){ return m.id!==b.dataset.delmov; });
+      saveMov();
+      renderRiepilogo();
     });
   });
   document.querySelectorAll("[data-pdf]").forEach(function(b){
@@ -1062,6 +1097,8 @@ function renderRiepilogo(){
       giornate.forEach(function(g){
         if(g.cliente===nome && monthKey(g.data)===RIEPILOGO_MESE){ g.incassato = true; }
       });
+      movimenti = movimenti.filter(function(m){ return !(m.tipo==="incasso" && m.nome===nome && m.mese===RIEPILOGO_MESE); });
+      saveMov();
       saveData();
       renderRiepilogo();
       showToast("Incassato \u2713");
@@ -1098,6 +1135,8 @@ function renderRiepilogo(){
           (g.persone||[]).forEach(function(p){ if(p.nome===nome){ p.pagato = true; } });
         }
       });
+      movimenti = movimenti.filter(function(m){ return !(m.tipo==="pagamento" && m.nome===nome && m.mese===RIEPILOGO_MESE); });
+      saveMov();
       saveData();
       renderRiepilogo();
       showToast("Saldato \u2713");
@@ -1596,6 +1635,71 @@ function pdfCondividi(bytes,nome){
   pdfScarica(bytes,nome);
 }
 
+/* ---------------- ACCONTI E PAGAMENTI PARZIALI ---------------- */
+var MOV_KEY = "wservice_movimenti_v1";
+var movimenti = [];
+var APERTI = {};
+function loadMov(){ try{ var r = window.localStorage.getItem(MOV_KEY); if(r){ movimenti = JSON.parse(r) || []; } }catch(e){} }
+function saveMov(){ try{ window.localStorage.setItem(MOV_KEY, JSON.stringify(movimenti)); }catch(e){ showToast("Impossibile salvare"); } }
+function movSomma(tipo,nome,mese){
+  var t = 0;
+  movimenti.forEach(function(m){
+    if(m.tipo===tipo && m.nome===nome && (mese==="tutti" || m.mese===mese)){ t += (m.importo||0); }
+  });
+  return t;
+}
+function saldiScope(mese){
+  var inc = {}, pag = {};
+  giornate.forEach(function(g){
+    if(mese!=="tutti" && monthKey(g.data)!==mese){ return; }
+    inc[g.cliente] = (inc[g.cliente]||0) + giornoDaIncassare(g);
+    (g.persone||[]).forEach(function(p){ if(!p.pagato){ pag[p.nome] = (pag[p.nome]||0) + (p.costo||0); } });
+  });
+  var di = 0, dp = 0;
+  Object.keys(inc).forEach(function(n){ di += Math.max(0, inc[n] - movSomma("incasso",n,mese)); });
+  Object.keys(pag).forEach(function(n){ dp += Math.max(0, pag[n] - movSomma("pagamento",n,mese)); });
+  return {daIncassare:di, daPagare:dp};
+}
+function movHtml(tipo,nome){
+  var lab = tipo==="incasso" ? "Acconti ricevuti" : "Pagamenti effettuati";
+  var righe = movimenti.filter(function(m){
+    return m.tipo===tipo && m.nome===nome && (RIEPILOGO_MESE==="tutti" || m.mese===RIEPILOGO_MESE);
+  }).sort(function(a,b){ return a.data.localeCompare(b.data); }).map(function(m){
+    return '<div class="eline"><span class="d1">' + fmtDateShort(m.data) + (m.nota ? ' &middot; ' + escapeHtml(m.nota) : '') + '</span>' +
+      '<span class="eamt">&euro; ' + eur(m.importo) + '<button class="pay-rm" data-delmov="' + m.id + '" title="Elimina">&times;</button></span></div>';
+  }).join("");
+  return '<div class="sub-title" style="margin:18px 0 2px;">' + lab + '</div>' +
+    (righe || '<div class="mov-vuoto">Nessuno registrato</div>') +
+    '<button class="btn-secondary" data-addmov="' + tipo + '" data-nome="' + escapeHtml(nome) + '">+ Registra ' + (tipo==="incasso" ? "acconto ricevuto" : "pagamento") + '</button>';
+}
+function foglioMovimento(tipo,nome){
+  var periodo = RIEPILOGO_MESE==="tutti" ? "tutti i periodi" : monthLabel(RIEPILOGO_MESE);
+  var ov = document.createElement("div");
+  ov.className = "sheet-ov";
+  ov.innerHTML = '<div class="sheet"><div class="sheet-grip"></div>' +
+    '<h3>' + (tipo==="incasso" ? "Acconto ricevuto" : "Pagamento effettuato") + '</h3>' +
+    '<div class="sheet-sub">' + escapeHtml(nome) + ' &middot; ' + escapeHtml(periodo) + '</div>' +
+    '<label>Importo (&euro;)</label><input type="number" inputmode="decimal" step="0.01" id="mv-imp" placeholder="0.00">' +
+    '<label>Data</label><input type="date" id="mv-data" value="' + todayISO() + '">' +
+    '<label>Nota (facoltativa)</label><input type="text" id="mv-nota" placeholder="es. bonifico, contanti">' +
+    '<button class="btn-primary" id="mv-ok">Salva</button><button class="btn-cancel" id="mv-no">Annulla</button></div>';
+  document.body.appendChild(ov);
+  setTimeout(function(){ ov.classList.add("show"); }, 10);
+  function chiudi(){ ov.classList.remove("show"); setTimeout(function(){ if(ov.parentNode){ ov.parentNode.removeChild(ov); } }, 300); }
+  on(ov, "click", function(e){ if(e.target===ov){ chiudi(); } });
+  on(document.getElementById("mv-no"), "click", chiudi);
+  on(document.getElementById("mv-ok"), "click", function(){
+    var imp = parseFloat(String(document.getElementById("mv-imp").value).replace(",", "."));
+    var data = document.getElementById("mv-data").value || todayISO();
+    if(!(imp>0)){ showToast("Inserisci un importo"); return; }
+    movimenti.push({id:uid(), tipo:tipo, nome:nome, importo:imp, data:data, mese:(RIEPILOGO_MESE==="tutti" ? monthKey(data) : RIEPILOGO_MESE), nota:document.getElementById("mv-nota").value.trim()});
+    saveMov();
+    chiudi();
+    showToast("Registrato \u2713");
+    renderRiepilogo();
+  });
+}
+
 /* ---------------- TAB SWITCH ---------------- */
 function renderTab(tab){
   CURRENT_TAB = tab;
@@ -1639,6 +1743,7 @@ try{
   loadProg();
   loadAz();
   loadSq();
+  loadMov();
   renderTab("calendario");
   cloudInit();
   try{
