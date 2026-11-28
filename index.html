@@ -183,6 +183,13 @@ header.top .hin img{height:64px;padding:10px 11px;background:linear-gradient(160
 .sheet-sub{margin-top:3px;font-size:14px;color:var(--ink-soft)}
 .mov-vuoto{padding:8px 0;font-size:14px;color:var(--ink-faint)}
 .eamt .pay-rm{margin-left:10px;vertical-align:middle}
+.search{position:relative;margin:8px 0 6px}
+.search svg{position:absolute;left:15px;top:50%;width:19px;height:19px;margin-top:-9.5px;color:var(--ink-faint);pointer-events:none}
+.search input{padding-left:44px;padding-right:44px}
+.search-x{position:absolute;right:9px;top:50%;margin-top:-14px;display:none;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:50%;background:var(--ink-faint);color:var(--bg);font-size:17px;line-height:1}
+.scroll-fab{position:fixed;right:16px;bottom:calc(106px + env(safe-area-inset-bottom,0px));z-index:45;display:flex;flex-direction:column;gap:10px;pointer-events:none}
+.scroll-fab button{width:44px;height:44px;padding:0;border:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--glass);color:var(--ink);-webkit-backdrop-filter:saturate(180%) blur(20px);backdrop-filter:saturate(180%) blur(20px);box-shadow:0 10px 24px -8px rgba(0,0,0,.5),inset 0 0 0 1px var(--hair);opacity:0;transform:scale(.8);pointer-events:none;transition:opacity .25s,transform .25s}
+.scroll-fab button.on{opacity:1;transform:none;pointer-events:auto}
 </style>
 </head>
 <body>
@@ -202,6 +209,11 @@ header.top .hin img{height:64px;padding:10px 11px;background:linear-gradient(160
 <div class="wrap" id="totals-strip-wrap"></div>
 <div class="wrap" id="content"></div>
 <div class="toast" id="toast"></div>
+
+<div class="scroll-fab">
+  <button id="fab-up" aria-label="Vai in cima"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V6M6.5 11.5L12 6l5.5 5.5M5 3h14"/></svg></button>
+  <button id="fab-down" aria-label="Vai in fondo"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v13M6.5 12.5L12 18l5.5-5.5M5 21h14"/></svg></button>
+</div>
 
 <nav class="tabbar">
   <button data-tab="calendario"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M8 3v4M16 3v4M3.5 10h17"/></svg></span>Calendario</button>
@@ -673,7 +685,8 @@ function renderGiornate(){
     $content.innerHTML = '<h2 class="section-title">Giornate</h2><div class="msg-empty">Nessuna giornata registrata.<br>Vai su "Nuova" per iniziare il registro.</div>';
     return;
   }
-  var html = '<h2 class="section-title">Giornate <span class="count">' + lista.length + ' totali</span></h2>';
+  var html = barraRicerca("q-g", QG, "Cerca cliente, persona, data\u2026") +
+    '<h2 class="section-title">Giornate <span class="count" id="q-g-count">' + lista.length + ' totali</span></h2>';
 
   lista.forEach(function(g){
     var costi = giornoCosti(g);
@@ -691,7 +704,7 @@ function renderGiornate(){
     }).join("");
 
     html +=
-      '<div class="giorno-card">' +
+      '<div class="giorno-card" data-q="' + escapeHtml(haystackGiornata(g)) + '">' +
         '<div class="giorno-head" data-id="' + g.id + '">' +
           '<div class="giorno-day">' + fmtDateShort(g.data) + '</div>' +
           '<div class="giorno-info">' +
@@ -722,7 +735,9 @@ function renderGiornate(){
       '</div>';
   });
 
+  html += '<div class="msg-empty" id="q-g-nr" style="display:none;">Nessun risultato</div>';
   $content.innerHTML = html;
+  ricercaInit("q-g", ".giorno-card[data-q]", "q-g-nr", function(v){ QG = v; });
 
   document.querySelectorAll(".giorno-head").forEach(function(h){
     on(h, "click", function(){
@@ -959,7 +974,7 @@ function renderRiepilogo(){
         ? '<button class="btn-saldo" data-incasso="' + escapeHtml(nome) + '">Segna tutto incassato &middot; &euro; ' + eur(info.daInc) + '</button>'
         : '';
       clientiHtml +=
-        '<div class="ledger-entity">' +
+        '<div class="ledger-entity" data-q="' + escapeHtml((nome + " " + info.giornate.map(function(g){ return (g.note||"") + " " + (g.persone||[]).map(function(p){ return p.nome; }).join(" "); }).join(" ")).toLowerCase()) + '">' +
           '<div class="ledger-entity-head" data-key="c:' + escapeHtml(nome) + '">' +
             '<div><div class="en-name">' + escapeHtml(nome) + '</div>' +
             '<div class="en-sub">' + info.giornate.length + (info.giornate.length===1?' giornata':' giornate') + ' &middot; ' + nPersoneGiorno + ' persone-giorno' + subInc + '</div><div class="bar"><i style="width:' + (info.tot>0 ? Math.round((info.tot-info.daInc)/info.tot*100) : 0) + '%"></i></div></div>' +
@@ -1011,7 +1026,7 @@ function renderRiepilogo(){
         ? '<button class="btn-saldo" data-saldo="' + escapeHtml(nome) + '">Segna tutto pagato &middot; &euro; ' + eur(info.nonPagato) + '</button>'
         : '';
       personeHtml +=
-        '<div class="ledger-entity">' +
+        '<div class="ledger-entity" data-q="' + escapeHtml((nome + " " + info.giornate.map(function(x){ return x.cliente; }).join(" ")).toLowerCase()) + '">' +
           '<div class="ledger-entity-head" data-key="p:' + escapeHtml(nome) + '">' +
             '<div><div class="en-name">' + escapeHtml(nome) + '</div>' +
             '<div class="en-sub">' + info.giornate.length + (info.giornate.length===1?' giornata lavorata':' giornate lavorate') + ' &middot; ' + nomiClientiPersona.length + (nomiClientiPersona.length===1?' cliente':' clienti') + subPagato + '</div><div class="bar"><i style="width:' + (info.tot>0 ? Math.round((info.tot-info.nonPagato)/info.tot*100) : 0) + '%"></i></div></div>' +
@@ -1048,15 +1063,18 @@ function renderRiepilogo(){
     '<div class="sub-title">Periodo</div>' +
     '<div class="filter-row"><select id="f-mese">' + meseOpts + '</select></div>' +
     periodoStrip +
+    barraRicerca("q-r", QR, "Cerca cliente o persona\u2026") +
     '<h2 class="section-title">Da incassare &mdash; per cliente <span class="count">' + nomiClienti.length + '</span></h2>' +
     clientiHtml +
     '<h2 class="section-title">Da pagare &mdash; per persona <span class="count">' + nomiPersone.length + '</span></h2>' +
     personeHtml +
+    '<div class="msg-empty" id="q-r-nr" style="display:none;">Nessun risultato</div>' +
     '<h2 class="section-title">Margine &mdash; per giornata</h2>' +
     margineHtml +
     backupSection;
 
   on(document.getElementById("f-mese"), "change", function(e){ RIEPILOGO_MESE = e.target.value; renderRiepilogo(); });
+  ricercaInit("q-r", ".ledger-entity[data-q]", "q-r-nr", function(v){ QR = v; });
   document.querySelectorAll(".ledger-entity-head").forEach(function(h){
     var key = h.dataset.key;
     if(key && APERTI[key]){ if(h.nextElementSibling){ h.nextElementSibling.classList.add("open"); } h.parentNode.classList.add("aperto"); }
@@ -1700,6 +1718,42 @@ function foglioMovimento(tipo,nome){
   });
 }
 
+/* ---------------- RICERCA ---------------- */
+var QG = "", QR = "";
+function barraRicerca(id,val,ph){
+  return '<div class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg>' +
+    '<input type="text" id="' + id + '" placeholder="' + ph + '" value="' + escapeHtml(val) + '" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search">' +
+    '<button class="search-x" id="' + id + '-x" aria-label="Cancella">&times;</button></div>';
+}
+function haystackGiornata(g){
+  var parti = [g.cliente, g.note||"", fmtDate(g.data), pdfData(g.data), g.data, pagamentoLabel(g.pagamentoCliente), g.incassato ? "incassato" : "da incassare"];
+  (g.persone||[]).forEach(function(p){ parti.push(p.nome); parti.push(p.pagato ? "pagato" : "da pagare"); });
+  return parti.join(" ").toLowerCase();
+}
+function ricercaInit(id,itemSel,nrId,setQ){
+  var inp = document.getElementById(id), clr = document.getElementById(id + "-x"), nr = document.getElementById(nrId);
+  if(!inp){ return; }
+  function applica(){
+    var v = inp.value || "";
+    setQ(v);
+    var parole = v.toLowerCase().trim().split(/\s+/).filter(Boolean), vis = 0, tot = 0;
+    document.querySelectorAll(itemSel).forEach(function(el){
+      var h = el.getAttribute("data-q") || "";
+      var ok = parole.every(function(w){ return h.indexOf(w)>=0; });
+      el.style.display = ok ? "" : "none";
+      tot++;
+      if(ok){ vis++; }
+    });
+    var ce = document.getElementById(id + "-count");
+    if(ce){ ce.textContent = parole.length ? (vis + " di " + tot + " totali") : (tot + " totali"); }
+    if(clr){ clr.style.display = v ? "flex" : "none"; }
+    if(nr){ nr.style.display = (parole.length && vis===0) ? "block" : "none"; }
+  }
+  inp.addEventListener("input", applica);
+  if(clr){ clr.addEventListener("click", function(){ inp.value = ""; applica(); inp.focus(); }); }
+  applica();
+}
+
 /* ---------------- TAB SWITCH ---------------- */
 function renderTab(tab){
   CURRENT_TAB = tab;
@@ -1759,6 +1813,24 @@ try{
 }catch(err){
   reportError(err);
 }
+
+(function(){
+  var up = document.getElementById("fab-up"), dn = document.getElementById("fab-down");
+  if(!up || !dn){ return; }
+  function agg(){
+    var y = window.pageYOffset || document.documentElement.scrollTop || 0;
+    var h = document.documentElement.scrollHeight, vh = window.innerHeight;
+    var sc = (h - vh) > 260;
+    up.classList.toggle("on", sc && y > 180);
+    dn.classList.toggle("on", sc && (h - vh - y) > 180);
+  }
+  window.addEventListener("scroll", agg, {passive:true});
+  window.addEventListener("resize", agg);
+  up.addEventListener("click", function(){ window.scrollTo({top:0, behavior:"smooth"}); });
+  dn.addEventListener("click", function(){ window.scrollTo({top:document.documentElement.scrollHeight, behavior:"smooth"}); });
+  setInterval(agg, 500);
+  agg();
+})();
 </script>
 </body>
 </html>
