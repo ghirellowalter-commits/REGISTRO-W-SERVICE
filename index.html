@@ -172,13 +172,11 @@ nav.tabbar .ic svg{width:24px;height:24px;stroke-width:1.7}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 header.top .hin img{height:64px;padding:10px 11px;background:linear-gradient(160deg,#1E3560,#14223B);filter:brightness(1.12)}
-.tot-card.margin,.tot-card.larga{grid-column:1/-1}
-.tot-card.larga{padding:18px 18px 12px}
-.tot-card.larga .val{margin-bottom:8px;font-size:32px;letter-spacing:-.04em}
-.tot-riga{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--sep);font-size:15px;color:var(--ink-soft)}
-.tot-riga b{font-size:17px;font-weight:720;color:var(--ink);white-space:nowrap}
-.tot-riga.no,.tot-riga.no b{color:var(--debit)}
-.tot-riga.ok b{color:var(--credit)}
+.tot-card .val{white-space:nowrap}
+.tot-card.l .val{font-size:20px}
+.tot-card.xl .val{font-size:18px}
+.tot-card.margin{order:-1;grid-column:1/-1;padding:18px 18px 17px}
+.tot-card.margin .val{font-size:32px;letter-spacing:-.04em}
 .sheet-ov{position:fixed;inset:0;z-index:80;display:flex;align-items:flex-end;justify-content:center;background:rgba(5,10,20,.5);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);opacity:0;transition:opacity .25s}
 .sheet-ov.show{opacity:1}
 .sheet{width:100%;max-width:520px;max-height:92vh;overflow:auto;padding:10px 20px calc(24px + env(safe-area-inset-bottom,0px));background:var(--card);border-radius:28px 28px 0 0;box-shadow:0 -20px 50px rgba(0,0,0,.35);transform:translateY(100%);transition:transform .38s cubic-bezier(.2,.9,.25,1)}
@@ -579,14 +577,20 @@ return Object.keys(set).sort();
 }
 
 function totaliHtml(t, stile){
-function riga(nome,val,cls){ return '<div class="tot-riga ' + (cls||"") + '"><span>' + nome + '</span><b>&euro; ' + eur(val) + '</b></div>'; }
+/* ogni riquadro e' un conto a se': il totale generato conta tutte le giornate, incassate o no, senza sottrarre nulla */
+function card(cls,lbl,val,sub){
+var lung = eur(val).length;
+if(cls==="credit" || cls==="debit"){ cls += lung>9 ? " xl" : (lung>8 ? " l" : ""); }
+return '<div class="tot-card ' + cls + '"><div class="lbl">' + lbl + '</div><div class="val">&euro; ' + eur(val) + '</div>' + (sub ? '<div class="spese-sub">' + sub + '</div>' : '') + '</div>';
+}
 return '<div class="totals-strip"' + (stile ? ' style="' + stile + '"' : '') + '>' +
-'<div class="tot-card larga"><div class="lbl">Totale squadra</div><div class="val">&euro; ' + eur(t.squadra) + '</div>' +
-riga("Gi\u00e0 pagato", t.squadra - t.daPagare) + riga("Da pagare", t.daPagare, t.daPagare>0 ? "no" : "ok") + '</div>' +
-'<div class="tot-card larga"><div class="lbl">Totale clienti</div><div class="val">&euro; ' + eur(t.clienti) + '</div>' +
-riga("Gi\u00e0 incassato", t.clienti - t.daIncassare) + riga("Da incassare", t.daIncassare, t.daIncassare>0 ? "no" : "ok") + '</div>' +
-'<div class="tot-card margin"><div class="lbl">Margine (totale clienti &minus; totale squadra)</div><div class="val">&euro; ' + eur(t.clienti - t.squadra) + '</div></div>' +
-'<div class="tot-card spese"><div class="lbl">Spese (a parte)</div><div class="val">&euro; ' + eur(t.spese) + '</div><div class="spese-sub">carburante &euro; ' + eur(t.carb) + ' &middot; pasti &euro; ' + eur(t.pasti) + ' &middot; furgone &euro; ' + eur(t.furg) + '</div></div>' +
+card("margin", "Totale generato dai clienti", t.clienti) +
+card("credit", "Gi\u00e0 incassato", t.clienti - t.daIncassare) +
+card("credit", "Da incassare", t.daIncassare) +
+card("debit", "Alla squadra", t.squadra) +
+card("debit", "Da pagare", t.daPagare) +
+card("spese", "Spese (a parte)", t.spese, "carburante &euro; " + eur(t.carb) + " &middot; pasti &euro; " + eur(t.pasti) + " &middot; furgone &euro; " + eur(t.furg)) +
+card("spese", "Margine", t.clienti - t.squadra) +
 '</div>';
 }
 function totaliComplessiviHtml(){
